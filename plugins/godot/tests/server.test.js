@@ -152,3 +152,14 @@ test('godot_export rejects a dangling symlink as output', async () => {
   assert.match(result.content[0].text, /outside the project/);
   assert.equal(fs.existsSync(path.join(outside, 'game.apk')), false);
 });
+
+test('godot_project_info ignores a dangling scene symlink', async () => {
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-godot-'));
+  fs.writeFileSync(path.join(dir, 'project.godot'), '[application]\nrun/main_scene="uid://abc"\n');
+  fs.symlinkSync(path.join(dir, 'missing.tscn'), path.join(dir, 'a.tscn'), 'file');
+  fs.writeFileSync(path.join(dir, 'main.tscn'), '[gd_scene format=3 uid="uid://abc"]\n[node name="Main" type="Node"]\n');
+  const { data } = await call('godot_project_info', { project_path: dir });
+  assert.equal(data.mainScene, 'res://main.tscn');
+  assert.deepEqual(data.scenes, ['res://main.tscn']);
+});

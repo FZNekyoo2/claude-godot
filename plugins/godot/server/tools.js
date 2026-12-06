@@ -58,7 +58,7 @@ function walk(root, extensions) {
         // Godot ignores .gdignore folders, and a nested project.godot is a separate project.
         if (['.gdignore', 'project.godot'].some((marker) => fs.existsSync(path.join(full, marker)))) continue;
         visit(full);
-      } else if (extensions.includes(path.extname(entry.name))) {
+      } else if (entry.isFile() && extensions.includes(path.extname(entry.name))) {
         found.push(full);
       }
     }
