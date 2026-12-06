@@ -20,18 +20,25 @@ function isInside(root, full) {
   return !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-// Real path of the deepest existing ancestor, so symlinks cannot lead outside the project.
+// Real path of the deepest existing ancestor, or null when a dangling symlink is on the way.
 function realPath(full) {
   let existing = full;
-  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
-  return path.join(fs.realpathSync(existing), path.relative(existing, full));
+  while (!fs.lstatSync(existing, { throwIfNoEntry: false }) && path.dirname(existing) !== existing) {
+    existing = path.dirname(existing);
+  }
+  try {
+    return path.join(fs.realpathSync(existing), path.relative(existing, full));
+  } catch {
+    return null;
+  }
 }
 
 // Resolves a res:// or relative path and refuses anything outside the project.
 function resolveInProject(root, file) {
   const relative = file.replace(/^res:\/\//, '');
   const full = path.resolve(root, relative);
-  if (!isInside(root, full) || !isInside(fs.realpathSync(root), realPath(full))) {
+  const real = realPath(full);
+  if (!isInside(root, full) || real === null || !isInside(fs.realpathSync(root), real)) {
     throw new Error(`Path is outside the project: ${file}`);
   }
   return full;

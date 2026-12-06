@@ -139,3 +139,16 @@ test('godot_export rejects output outside the project', async () => {
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /outside the project/);
 });
+
+test('godot_export rejects a dangling symlink as output', async () => {
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-godot-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-godot-out-'));
+  fs.writeFileSync(path.join(dir, 'project.godot'), '');
+  fs.writeFileSync(path.join(dir, 'export_presets.cfg'), '[preset.0]\nname="Android"\nplatform="Android"\nexport_path="game.apk"\n');
+  fs.symlinkSync(path.join(outside, 'game.apk'), path.join(dir, 'game.apk'), 'file');
+  const result = await call('godot_export', { project_path: dir, preset: 'Android' });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /outside the project/);
+  assert.equal(fs.existsSync(path.join(outside, 'game.apk')), false);
+});
