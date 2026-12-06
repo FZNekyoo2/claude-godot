@@ -65,6 +65,8 @@ Main (Node2D)
 
 - Open the project in the Godot editor once before checking scripts. Autoloads and `class_name` types resolve only after the first import.
 - Exporting needs export templates and, for Android, the SDK and keystore set in the editor. The plugin does not create keystores.
+- Checking scripts and exporting run Godot on the project, and Godot executes static initializers in the scripts it loads. Use them only on projects you trust, as you would before opening a project in the editor.
+- `GODOT_BIN` must be the Godot executable itself, not a `.cmd` or `.bat` wrapper. Export output must be inside the project folder.
 - The server has no npm dependencies and makes no network requests. It reads files inside the project folder and runs the Godot executable you point it at.
 
 ## Contributing

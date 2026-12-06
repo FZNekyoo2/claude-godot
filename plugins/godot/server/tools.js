@@ -15,12 +15,25 @@ function projectRoot(args) {
   return root;
 }
 
+function isInside(root, full) {
+  const rel = path.relative(root, full);
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+// Real path of the deepest existing ancestor, so symlinks cannot lead outside the project.
+function realPath(full) {
+  let existing = full;
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  return path.join(fs.realpathSync(existing), path.relative(existing, full));
+}
+
 // Resolves a res:// or relative path and refuses anything outside the project.
 function resolveInProject(root, file) {
   const relative = file.replace(/^res:\/\//, '');
   const full = path.resolve(root, relative);
-  const rel = path.relative(root, full);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error(`Path is outside the project: ${file}`);
+  if (!isInside(root, full) || !isInside(fs.realpathSync(root), realPath(full))) {
+    throw new Error(`Path is outside the project: ${file}`);
+  }
   return full;
 }
 
@@ -34,7 +47,10 @@ function walk(root, extensions) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(entry.name)) visit(full);
+        if (SKIP_DIRS.has(entry.name)) continue;
+        // Godot ignores .gdignore folders, and a nested project.godot is a separate project.
+        if (['.gdignore', 'project.godot'].some((marker) => fs.existsSync(path.join(full, marker)))) continue;
+        visit(full);
       } else if (extensions.includes(path.extname(entry.name))) {
         found.push(full);
       }
@@ -45,11 +61,14 @@ function walk(root, extensions) {
 }
 
 function findGodot() {
+  if (/\.(cmd|bat)$/i.test(process.env.GODOT_BIN || '')) {
+    throw new Error('GODOT_BIN must point at the Godot executable itself, not a .cmd or .bat launcher.');
+  }
   if (process.env.GODOT_BIN) {
     if (!fs.existsSync(process.env.GODOT_BIN)) throw new Error(`GODOT_BIN does not exist: ${process.env.GODOT_BIN}`);
     return process.env.GODOT_BIN;
   }
-  const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  const exts = process.platform === 'win32' ? ['.exe'] : [''];
   for (const dir of (process.env.PATH || '').split(path.delimiter)) {
     for (const name of ['godot', 'godot4']) {
       for (const ext of exts) {
@@ -64,7 +83,7 @@ function findGodot() {
 function runGodot(godotArgs, timeoutMs) {
   const bin = findGodot();
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, godotArgs, { stdio: ['ignore', 'pipe', 'pipe'], shell: /\.(cmd|bat)$/i.test(bin) });
+    const child = spawn(bin, godotArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     child.stdout.on('data', (chunk) => (output += chunk));
     child.stderr.on('data', (chunk) => (output += chunk));
@@ -101,14 +120,20 @@ function projectInfo(args) {
     name,
     path: unquote(value).replace(/^\*/, ''),
   }));
+  const scenes = walk(root, ['.tscn']);
+  let mainScene = unquote(app['run/main_scene'] || '');
+  if (mainScene.startsWith('uid://')) {
+    const match = scenes.find((file) => parseScene(fs.readFileSync(file, 'utf8')).uid === mainScene);
+    if (match) mainScene = toRes(root, match);
+  }
   return {
     path: root,
     name: unquote(app['config/name'] || ''),
-    mainScene: unquote(app['run/main_scene'] || ''),
+    mainScene,
     features: [...(app['config/features'] || '').matchAll(/"([^"]*)"/g)].map((m) => m[1]),
     renderer: unquote((config.rendering || {})['renderer/rendering_method'] || 'forward_plus'),
     autoloads,
-    scenes: walk(root, ['.tscn']).map((file) => toRes(root, file)),
+    scenes: scenes.map((file) => toRes(root, file)),
     scripts: walk(root, ['.gd']).map((file) => toRes(root, file)),
     exportPresets: listPresets(root),
   };
@@ -170,7 +195,12 @@ async function exportProject(args) {
   }
   const output = args.output || preset.exportPath;
   if (!output) throw new Error('The preset has no export path. Pass output, for example build/game.apk');
-  const full = path.resolve(root, output);
+  let full;
+  try {
+    full = resolveInProject(root, output);
+  } catch {
+    throw new Error(`Export path is outside the project: ${output}. Pass output with a path inside the project, for example build/game.apk`);
+  }
   fs.mkdirSync(path.dirname(full), { recursive: true });
   const flag = args.release ? '--export-release' : '--export-debug';
   const run = await runGodot(['--headless', '--path', root, flag, preset.name, full], 30 * 60_000);
@@ -214,7 +244,7 @@ const tools = [
   },
   {
     name: 'godot_check_scripts',
-    description: 'Run the Godot GDScript parser on scripts and return errors with file and line. Checks every .gd file when scripts is omitted. Requires Godot 4.',
+    description: 'Run the Godot GDScript parser on scripts and return errors with file and line. Checks every .gd file when scripts is omitted. Requires Godot 4. Godot loads each script, which runs its static initializers, so use this only on projects the user trusts.',
     inputSchema: {
       type: 'object',
       properties: {

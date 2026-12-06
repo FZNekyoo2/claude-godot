@@ -19,11 +19,26 @@ function parseHeader(line) {
 }
 
 // Splits a .tscn/.tres file into sections of { tag, attrs, props }.
+function hasOpenString(value) {
+  let open = false;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === '\\') i++;
+    else if (value[i] === '"') open = !open;
+  }
+  return open;
+}
+
 function parseSections(text) {
   const sections = [];
   let current = null;
   let lastKey = null;
+  let inString = false;
   for (const line of text.split(/\r?\n/)) {
+    if (inString) {
+      current.props[lastKey] += '\n' + line;
+      inString = hasOpenString(current.props[lastKey]);
+      continue;
+    }
     const header = parseHeader(line);
     if (header) {
       current = { ...header, props: {} };
@@ -36,6 +51,7 @@ function parseSections(text) {
     if (prop) {
       lastKey = prop[1];
       current.props[lastKey] = prop[2];
+      inString = hasOpenString(prop[2]);
     } else if (lastKey && line.trim() !== '') {
       current.props[lastKey] += '\n' + line;
     }
@@ -85,6 +101,7 @@ function parseScene(text) {
     .map((s) => ({ signal: s.attrs.signal, from: s.attrs.from, to: s.attrs.to, method: s.attrs.method }));
 
   return {
+    uid: sections.find((s) => s.tag === 'gd_scene')?.attrs.uid ?? null,
     nodes,
     connections,
     externalResources: [...ext.values()],
@@ -106,7 +123,7 @@ function renderTree(nodes) {
 
 // Parses project.godot / export_presets.cfg style files into { section: { key: rawValue } }.
 function parseConfig(text) {
-  const result = {};
+  const result = Object.create(null);
   let section = '';
   let lastKey = null;
   for (const line of text.split(/\r?\n/)) {
@@ -114,13 +131,13 @@ function parseConfig(text) {
     const header = /^\[([^\]]+)\]\s*$/.exec(line);
     if (header) {
       section = header[1];
-      result[section] ??= {};
+      result[section] ??= Object.create(null);
       lastKey = null;
       continue;
     }
     const prop = /^([\w/.:-]+)\s*=\s*(.*)$/.exec(line);
     if (prop) {
-      result[section] ??= {};
+      result[section] ??= Object.create(null);
       lastKey = prop[1];
       result[section][lastKey] = prop[2];
     } else if (lastKey && line.trim() !== '') {

@@ -96,3 +96,46 @@ test('godot_check_scripts finds parse errors', { skip: !process.env.GODOT_BIN &&
   assert.equal(data.results[0].script, 'res://broken.gd');
   assert.equal(data.results[0].diagnostics[0].line, 4);
 });
+
+test('parseSections keeps header-shaped lines inside multiline strings', () => {
+  const text = '[node name="L" type="Label"]\ntext = "a\n[node name=\\"Fake\\" type=\\"Node\\"]\nb"\n[node name="C" type="Node" parent="."]\n';
+  const scene = parseScene(text);
+  assert.deepEqual(scene.nodes.map((n) => n.name), ['L', 'C']);
+  assert.match(scene.nodes[0].properties.text, /Fake/);
+});
+
+test('parseConfig does not pollute Object.prototype', () => {
+  parseConfig('[__proto__]\npolluted="yes"\n');
+  assert.equal({}.polluted, undefined);
+});
+
+test('uid main scene, ignored folders and symlinks', async () => {
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-godot-'));
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-godot-out-'));
+  fs.writeFileSync(path.join(dir, 'project.godot'), '[application]\nrun/main_scene="uid://abc"\n');
+  fs.writeFileSync(path.join(dir, 'main.tscn'), '[gd_scene format=3 uid="uid://abc"]\n[node name="Main" type="Node"]\n');
+  for (const [folder, marker] of [['ignored', '.gdignore'], ['nested', 'project.godot']]) {
+    fs.mkdirSync(path.join(dir, folder));
+    fs.writeFileSync(path.join(dir, folder, marker), '');
+    fs.writeFileSync(path.join(dir, folder, 'x.gd'), 'extends Node\n');
+  }
+  fs.writeFileSync(path.join(outside, 'secret.tscn'), '[gd_scene format=3]\n[node name="Secret" type="Node"]\n');
+  fs.symlinkSync(outside, path.join(dir, 'link'), 'junction');
+
+  const { data } = await call('godot_project_info', { project_path: dir });
+  assert.equal(data.mainScene, 'res://main.tscn');
+  assert.deepEqual(data.scripts, []);
+  const linked = await call('godot_read_scene', { project_path: dir, scene: 'res://link/secret.tscn' });
+  assert.equal(linked.isError, true);
+});
+
+test('godot_export rejects output outside the project', async () => {
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-godot-'));
+  fs.writeFileSync(path.join(dir, 'project.godot'), '');
+  fs.writeFileSync(path.join(dir, 'export_presets.cfg'), '[preset.0]\nname="Android"\nplatform="Android"\nexport_path="../out/game.apk"\n');
+  const result = await call('godot_export', { project_path: dir, preset: 'Android' });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /outside the project/);
+});
