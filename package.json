@@ -1,0 +1,9 @@
+{
+  "name": "claude-godot",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test plugins/godot/tests/*.test.js"
+  },
+  "engines": { "node": ">=18" }
+}

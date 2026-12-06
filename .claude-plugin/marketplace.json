@@ -1,0 +1,12 @@
+{
+  "name": "claude-godot",
+  "description": "Claude Code plugins for Godot 4 development",
+  "owner": { "name": "FZNekyoo2" },
+  "plugins": [
+    {
+      "name": "godot",
+      "source": "./plugins/godot",
+      "description": "Inspect Godot 4 scenes, check GDScript for errors, and export Android builds"
+    }
+  ]
+}
