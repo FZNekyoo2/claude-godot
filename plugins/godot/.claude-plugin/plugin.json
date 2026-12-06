@@ -1,0 +1,10 @@
+{
+  "name": "godot",
+  "displayName": "Godot 4",
+  "version": "0.1.0",
+  "description": "Inspect Godot 4 scenes, check GDScript for errors, and export Android builds",
+  "author": { "name": "FZNekyoo2", "url": "https://github.com/FZNekyoo2" },
+  "repository": "https://github.com/FZNekyoo2/claude-godot",
+  "license": "MIT",
+  "keywords": ["godot", "gdscript", "gamedev", "android"]
+}

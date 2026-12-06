@@ -1,0 +1,22 @@
+[gd_scene load_steps=3 format=3 uid="uid://b1x"]
+
+[ext_resource type="Script" path="res://player.gd" id="1_abc"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_1"]
+size = Vector2(20, 20)
+
+[node name="Main" type="Node2D"]
+
+[node name="Player" type="CharacterBody2D" parent="."]
+position = Vector2(10, 20)
+script = ExtResource("1_abc")
+
+[node name="Shape" type="CollisionShape2D" parent="Player"]
+shape = SubResource("RectangleShape2D_1")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="Button" type="Button" parent="UI"]
+text = "Go"
+
+[connection signal="pressed" from="UI/Button" to="Player" method="_on_button_pressed"]
